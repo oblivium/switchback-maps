@@ -40,6 +40,15 @@ class BuildPlaces(unittest.TestCase):
             + '<tag k="amenity" v="restaurant"/><tag k="name" v="Zur Post"/></way>')
         self.assertEqual(rows, [["restaurant", "4901000", "601000", "Zur Post", ""]])
 
+    def test_speed_cameras_with_their_limit(self):
+        rows = self.build(
+            node(1, 49.5, 6.1, highway="speed_camera", maxspeed="70", name="Radar Nord")
+            + node(2, 49.6, 6.2, highway="speed_camera") + node(3, 49.7, 6.3, highway="speed_camera", maxspeed="signals")
+            + node(4, 49.8, 6.3, highway="crossing"))
+        self.assertEqual(rows, [
+            ["speed_camera", "4950000", "610000", "70", ""], ["speed_camera", "4960000", "620000", "", ""],
+            ["speed_camera", "4970000", "630000", "", ""]])
+
     def test_leaves_out_private_places(self):
         self.assertEqual(self.build(
             node(1, 49.5, 6.1, amenity="toilets", access="private") + node(2, 49.5, 6.1, amenity="toilets", access="customers")

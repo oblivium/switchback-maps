@@ -14,6 +14,11 @@ import tempfile
 BUILDER = "3.9.1"
 
 
+def edition(now):
+    """With the time, so that a second build on the same day counts as newer."""
+    return now.strftime("%Y-%m-%dT%H%M")
+
+
 def write_manifest(folder, region_id, pbf):
     import osmium
 
@@ -23,7 +28,7 @@ def write_manifest(folder, region_id, pbf):
     manifest = {
         "formatVersion": 1,
         "id": region_id,
-        "created": datetime.date.today().isoformat(),
+        "created": edition(datetime.datetime.now(datetime.timezone.utc)),
         "builder": BUILDER,
         "tarBytes": (folder / "valhalla_tiles.tar").stat().st_size,
         "mapBytes": (folder / "map.pmtiles").stat().st_size,
