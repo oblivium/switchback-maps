@@ -16,6 +16,8 @@
  {"id": "sachsen-anhalt", "name": "Saxony-Anhalt", "path": "europe/germany/sachsen-anhalt"},
  {"id": "schleswig-holstein", "name": "Schleswig-Holstein", "path": "europe/germany/schleswig-holstein"},
  {"id": "thueringen", "name": "Thuringia", "path": "europe/germany/thueringen"},
+ {"id": "austria", "name": "Austria", "path": "europe/austria"},
+ {"id": "switzerland", "name": "Switzerland", "path": "europe/switzerland"},
  {"id": "italy-nord-ovest", "name": "Italy: north-west", "path": "europe/italy/nord-ovest"},
  {"id": "italy-nord-est", "name": "Italy: north-east", "path": "europe/italy/nord-est"},
  {"id": "italy-centro", "name": "Italy: centre", "path": "europe/italy/centro"},

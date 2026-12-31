@@ -50,7 +50,7 @@ class ReleaseMapsTests(unittest.TestCase):
     def test_areas_to_build(self):
         chosen = run("areas", "bayern luxembourg")
         self.assertEqual([area["id"] for area in json.loads(chosen.stdout)], ["luxembourg", "bayern"])
-        self.assertEqual(len(json.loads(run("areas", "all").stdout)), 22)
+        self.assertEqual(len(json.loads(run("areas", "all").stdout)), 24)
         self.assertNotEqual(run("areas", "atlantis").returncode, 0)
 
     def test_too_large_for_github(self):
