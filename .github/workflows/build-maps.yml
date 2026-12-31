@@ -1,0 +1,103 @@
+# Builds offline maps for Switchback from OpenStreetMap data and offers them as releases.
+name: Build maps
+on:
+  workflow_dispatch:
+    inputs:
+      areas:
+        description: 'Ids from areas.json, separated by spaces, or "all"'
+        required: true
+        default: luxembourg
+  schedule:
+    - cron: "17 2 3 * *"  # fresh maps once a month
+
+permissions:
+  contents: read
+
+concurrency: build-maps
+
+jobs:
+  choose:
+    runs-on: ubuntu-24.04
+    outputs:
+      areas: ${{ steps.choose.outputs.areas }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: choose
+        env:
+          WANTED: ${{ inputs.areas || 'all' }}
+        run: |
+          areas="$(python3 release-maps.py areas "$WANTED")"
+          echo "areas=$areas" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: choose
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      max-parallel: 3  # goes easy on the free servers the data comes from
+      matrix:
+        area: ${{ fromJSON(needs.choose.outputs.areas) }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ID: ${{ matrix.area.id }}
+      NAME: ${{ matrix.area.name }}
+      SOURCE: ${{ matrix.area.path }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          df -h /
+          ./build-region.sh "$SOURCE" "$ID" "$RUNNER_TEMP/maps"
+      - name: Publish
+        run: |
+          folder="$RUNNER_TEMP/maps/$ID.region"
+          tag="$ID-$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["created"])' "$folder/manifest.json")"
+          python3 release-maps.py entry "$folder" "https://github.com/$GH_REPO/releases/download/$tag" > "$RUNNER_TEMP/entry.json"
+          # The same map built twice on one day: the new one takes the place of the first.
+          gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true
+          # A draft until every file is there, so that the list never names half a map.
+          gh release create "$tag" --draft --latest=false --title "$NAME" \
+            --notes "Map data © OpenStreetMap contributors, Open Database License. For the Switchback app."
+          gh release upload "$tag" "$folder"/* "$RUNNER_TEMP/entry.json"
+          gh release edit "$tag" --draft=false --latest=false
+
+  list:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Write the list of maps
+        run: |
+          mkdir entries
+          gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' > tags
+          while read -r tag; do
+            if [[ "$tag" == maps ]]; then continue; fi
+            gh release download "$tag" --pattern entry.json --output "entries/$tag.json" || echo "No entry in $tag"
+          done < tags
+          python3 release-maps.py list entries > maps.json
+          gh release view maps > /dev/null 2>&1 || gh release create maps --latest --title "List of maps" --notes "Read by the Switchback app."
+          gh release upload maps maps.json --clobber
+      - name: Remove old maps
+        run: |
+          # Keeps the newest two of each, as someone may still be downloading the older one.
+          python3 - <<'PY' > old
+          import collections, json, pathlib
+          found = collections.defaultdict(list)
+          for path in pathlib.Path("entries").glob("*.json"):
+              entry = json.loads(path.read_text())
+              found[entry["id"]].append((entry["created"], path.stem))
+          for editions in found.values():
+              for _, tag in sorted(editions)[:-2]:
+                  print(tag)
+          PY
+          while read -r tag; do gh release delete "$tag" --cleanup-tag --yes; done < old
