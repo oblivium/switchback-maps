@@ -18,6 +18,20 @@ url="https://download.geofabrik.de/${source_path}-latest.osm.pbf"
 incoming=""
 trap 'rm -rf "$work" ${incoming:+"$incoming"}' EXIT
 
+# Downloads, and tries again for about half an hour while a site cannot be reached or a download
+# breaks off. An answer such as "not found" (22) counts at once.
+fetch() {
+  local pause code
+  for pause in ${PAUSES:-30 60 120 240 480 900} last; do
+    code=0
+    curl --fail --silent --show-error --location --connect-timeout 30 "$@" || code=$?
+    if [[ "$code" == 0 || "$code" == 22 ]]; then return "$code"; fi
+    if [[ "$pause" == last ]]; then echo "Could not reach the site. Giving up." >&2; return "$code"; fi
+    echo "Trying again in $pause seconds..." >&2
+    sleep "$pause"
+  done
+}
+
 if [[ ! -f "$venv/.ready" ]]; then
   echo "Installing map tools..."
   python3 -m venv "$venv"
@@ -39,7 +53,7 @@ if [[ ! -x "$pmtiles" ]]; then
     *) echo "No pmtiles known for this kind of computer: $(uname -sm)" >&2; exit 1 ;;
   esac
   fetched="$(mktemp -d)"
-  curl --fail --silent --show-error --location --output "$fetched/pmtiles.zip" \
+  fetch --output "$fetched/pmtiles.zip" \
     "https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/$package"
   if ! echo "$sum  $fetched/pmtiles.zip" | shasum -a 256 -c --status; then
     rm -rf "$fetched"
@@ -55,8 +69,10 @@ if [[ ! -x "$pmtiles" ]]; then
   rm -rf "$fetched"
 fi
 
-if ! headers="$(curl --fail --silent --show-error --head --location "$url")"; then
-  echo "No map found at $url" >&2
+code=0
+headers="$(fetch --head "$url")" || code=$?
+if [[ "$code" != 0 ]]; then
+  if [[ "$code" == 22 ]]; then echo "No map found at $url" >&2; fi
   exit 1
 fi
 size="$(tr -d '\r' <<<"$headers" | awk 'tolower($1)=="content-length:"{n=$2} END{print n+0}')"
@@ -77,7 +93,7 @@ for place in "$work" "$out"; do   # these can be on different disks
 done
 
 echo "Downloading $(( size / 1000000 )) MB..."
-curl --fail --silent --show-error --location --output "$work/map.osm.pbf" "$url"
+fetch --output "$work/map.osm.pbf" "$url"
 
 echo "Building roads..."
 "$venv/bin/python" -m valhalla.valhalla_build_config \
@@ -97,7 +113,7 @@ echo "Cutting the map picture..."
 planet=""
 for days in 0 1 2 3 4 5 6 7; do
   candidate="https://build.protomaps.com/$(python3 -c "import datetime as d; print((d.datetime.now(d.timezone.utc) - d.timedelta($days)).strftime('%Y%m%d'))").pmtiles"
-  if curl --fail --silent --head --output /dev/null "$candidate"; then planet="$candidate"; break; fi
+  if fetch --head --output /dev/null "$candidate" 2> /dev/null; then planet="$candidate"; break; fi
 done
 if [[ -z "$planet" ]]; then
   echo "No recent map picture found at build.protomaps.com" >&2
