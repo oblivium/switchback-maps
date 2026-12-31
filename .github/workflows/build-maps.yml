@@ -22,6 +22,8 @@ jobs:
       areas: ${{ steps.choose.outputs.areas }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - id: choose
         env:
           WANTED: ${{ inputs.areas || 'all' }}
@@ -41,18 +43,21 @@ jobs:
       matrix:
         area: ${{ fromJSON(needs.choose.outputs.areas) }}
     env:
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       ID: ${{ matrix.area.id }}
       NAME: ${{ matrix.area.name }}
       SOURCE: ${{ matrix.area.path }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Build
         run: |
           df -h /
           ./build-region.sh "$SOURCE" "$ID" "$RUNNER_TEMP/maps"
       - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}  # only here: building runs programs from elsewhere
         run: |
           folder="$RUNNER_TEMP/maps/$ID.region"
           tag="$ID-$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["created"])' "$folder/manifest.json")"
@@ -72,11 +77,14 @@ jobs:
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Write the list of maps
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir entries
           gh release list --limit 1000 --exclude-drafts --json tagName --jq '.[].tagName' > tags
@@ -87,7 +95,20 @@ jobs:
           python3 release-maps.py list entries > maps.json
           gh release view maps > /dev/null 2>&1 || gh release create maps --latest --title "List of maps" --notes "Read by the Switchback app."
           gh release upload maps maps.json --clobber
+      - name: Keep the list in the repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Shows what was built when. It also counts as activity: without any for 60 days,
+          # GitHub stops the monthly builds of a public repository.
+          if cmp --silent maps.json published/maps.json; then exit 0; fi
+          sha="$(gh api "repos/$GH_REPO/contents/published/maps.json" --jq .sha 2>/dev/null)" || sha=""
+          base64 --wrap=0 maps.json > content
+          gh api --method PUT "repos/$GH_REPO/contents/published/maps.json" \
+            --raw-field message="Update the list of maps" --field content=@content ${sha:+--raw-field sha="$sha"} > /dev/null
       - name: Remove old maps
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           # Keeps the newest two of each, as someone may still be downloading the older one.
           python3 - <<'PY' > old
