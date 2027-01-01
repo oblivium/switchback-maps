@@ -81,5 +81,18 @@ class ServeMapsTests(unittest.TestCase):
             self.assertNotIn(b"secret\n", body)
 
 
+class HeightsInTheList(unittest.TestCase):
+    def test_says_which_maps_have_heights(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name, more in (("new", {"heights": True}), ("old", {})):
+                region = pathlib.Path(root) / f"{name}.region"
+                region.mkdir()
+                (region / "manifest.json").write_text(json.dumps({"formatVersion": 1, "id": name, "created": "2027-01-01", "tarBytes": 0, **more}))
+                (region / "valhalla_tiles.tar").write_bytes(b"")
+            new, old = serve_maps.list_maps(pathlib.Path(root))["maps"]
+        self.assertIs(new["heights"], True)
+        self.assertNotIn("heights", old)
+
+
 if __name__ == "__main__":
     unittest.main()

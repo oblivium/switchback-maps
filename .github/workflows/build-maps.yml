@@ -66,7 +66,7 @@ jobs:
           gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true
           # A draft until every file is there, so that the list never names half a map.
           gh release create "$tag" --draft --latest=false --title "$NAME" \
-            --notes "Map data © OpenStreetMap contributors, Open Database License. For the Switchback app."
+            --notes "Map data © OpenStreetMap contributors, Open Database License. Heights: Terrain Tiles, see the README for their sources. For the Switchback app."
           gh release upload "$tag" "$folder"/* "$RUNNER_TEMP/entry.json"
           gh release edit "$tag" --draft=false --latest=false
 

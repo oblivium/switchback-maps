@@ -26,5 +26,20 @@ class EditionTests(unittest.TestCase):
         self.assertEqual(self.edition(2026, 12, 31, 20, 45), "2026-12-31T2045")
 
 
+class HeightTests(unittest.TestCase):
+    def test_finds_road_tiles_without_heights(self):
+        import io, tarfile, tempfile
+        from valhalla.baldr import GraphTileHeader
+
+        with tempfile.TemporaryDirectory() as folder:
+            tar = pathlib.Path(folder, "tiles.tar")
+            with tarfile.open(tar, "w") as archive:
+                tile = tarfile.TarInfo("2/000/802/823.gph")
+                data = GraphTileHeader().to_bytes() if hasattr(GraphTileHeader, "to_bytes") else bytes(272)
+                tile.size = len(data)
+                archive.addfile(tile, io.BytesIO(data))
+            self.assertEqual(check_region.without_heights(tar), ["2/000/802/823.gph"])
+
+
 if __name__ == "__main__":
     unittest.main()

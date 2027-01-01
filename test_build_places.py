@@ -49,6 +49,36 @@ class BuildPlaces(unittest.TestCase):
             ["speed_camera", "4950000", "610000", "70", ""], ["speed_camera", "4960000", "620000", "", ""],
             ["speed_camera", "4970000", "630000", "", ""]])
 
+    def way(self, i, *nodes, **tags):
+        return f'<way id="{i}" version="1">' + "".join(f'<nd ref="{n}"/>' for n in nodes) + "".join(
+            f'<tag k="{k}" v="{v}"/>' for k, v in tags.items()) + "</way>"
+
+    def test_passes_with_their_height(self):
+        rows = self.build(
+            node(1, 46.5, 10.4, mountain_pass="yes", name="Stelvio", ele="2757") + node(2, 46.6, 10.5)
+            + node(3, 46.7, 10.5, mountain_pass="yes", name="Umbrail", ele="2501.4 m")
+            + node(4, 46.8, 10.5, mountain_pass="yes", name="Ofen", ele="very high")
+            + self.way(9, 1, 2, 3, 4, highway="secondary"))
+        self.assertEqual(rows, [
+            ["pass", "4650000", "1040000", "Stelvio", "2757"], ["pass", "4670000", "1050000", "Umbrail", "2501"],
+            ["pass", "4680000", "1050000", "Ofen", ""]])
+
+    def test_only_passes_on_roads_for_motorcycles(self):
+        nodes = "".join(node(i, 46 + i / 100, 10, mountain_pass="yes", name=f"P{i}", ele="2000") for i in range(1, 7))
+        rows = self.build(
+            nodes + node(20, 47, 10) + self.way(1, 1, 20, highway="path") + self.way(2, 2, 20, highway="track")
+            + self.way(3, 3, 20, highway="tertiary", motor_vehicle="no") + self.way(4, 4, 20, highway="unclassified")
+            + self.way(5, 5, 20, highway="service", access="private") + self.way(6, 5, 20, highway="path"))
+        self.assertEqual([row[3] for row in rows], ["P4"])
+
+    def test_passes_need_a_name(self):
+        self.assertEqual(self.build(node(1, 46, 10, mountain_pass="yes", ele="900") + node(2, 47, 10) + self.way(1, 1, 2, highway="primary")), [])
+
+    def test_a_pass_with_a_view_is_both(self):
+        rows = self.build(
+            node(1, 46, 10, mountain_pass="yes", name="A", ele="900", tourism="viewpoint") + node(2, 47, 10) + self.way(1, 1, 2, highway="primary"))
+        self.assertEqual([row[0] for row in rows], ["pass", "viewpoint"])
+
     def test_leaves_out_private_places(self):
         self.assertEqual(self.build(
             node(1, 49.5, 6.1, amenity="toilets", access="private") + node(2, 49.5, 6.1, amenity="toilets", access="customers")

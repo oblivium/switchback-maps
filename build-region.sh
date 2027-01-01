@@ -98,12 +98,25 @@ fetch --output "$work/map.osm.pbf" "$url"
 echo "Building roads..."
 "$venv/bin/python" -m valhalla.valhalla_build_config \
   --mjolnir-tile-dir "$work/tiles" --mjolnir-tile-extract "$work/valhalla_tiles.tar" \
-  --mjolnir-admin "$work/admins.sqlite" --mjolnir-timezone "" > "$work/config.json"
+  --mjolnir-admin "$work/admins.sqlite" --mjolnir-timezone "" \
+  --additional-data-elevation "$work/heights" > "$work/config.json"
+mkdir "$work/heights"
 log="$here/.work/$id.log"
 run() { "$@" >> "$log" 2>&1 || { echo "Failed: $(basename "$1"). Last lines of $log:" >&2; tail -5 "$log" >&2; exit 1; }; }
 : > "$log"
 run "$bin/valhalla_build_admins" -c "$work/config.json" "$work/map.osm.pbf"   # must finish before the tiles
-run "$bin/valhalla_build_tiles" -c "$work/config.json" "$work/map.osm.pbf"
+# In two parts, because the roads say which height files are needed.
+run "$bin/valhalla_build_tiles" -c "$work/config.json" --end restrictions "$work/map.osm.pbf"
+"$venv/bin/python" "$here/list-heights.py" "$work/tiles" > "$work/heights.txt"
+echo "Downloading heights, $(wc -l < "$work/heights.txt" | tr -d ' ') files..."
+while read -r square; do
+  mkdir -p "$work/heights/${square%/*}"
+  fetch --output "$work/heights/$square.hgt.gz" "https://s3.amazonaws.com/elevation-tiles-prod/skadi/$square.hgt.gz"
+  gzip -t "$work/heights/$square.hgt.gz"
+done < "$work/heights.txt"
+echo "Adding heights..."
+run "$bin/valhalla_build_tiles" -c "$work/config.json" --start elevation "$work/map.osm.pbf"
+rm -rf "$work/heights"
 run "$venv/bin/python" -m valhalla.valhalla_build_extract -c "$work/config.json"
 
 region="$work/$id.region"

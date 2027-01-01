@@ -46,6 +46,7 @@ def describe(folder):
         "name": manifest["id"].title(),
         "created": manifest["created"],
         "files": [{"name": file.name, "bytes": file.stat().st_size, "sha256": checksum(file)} for file in files],
+        **({"heights": True} if manifest.get("heights") else {}),
     }
 
 

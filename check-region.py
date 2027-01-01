@@ -19,9 +19,21 @@ def edition(now):
     return now.strftime("%Y-%m-%dT%H%M")
 
 
+def without_heights(tar):
+    """The road tiles that say they have no heights."""
+    from valhalla.baldr import GraphTileHeader
+
+    with tarfile.open(tar) as archive:
+        tiles = (member for member in archive if member.name.endswith(".gph"))
+        return [tile.name for tile in tiles if not GraphTileHeader.from_bytes(archive.extractfile(tile).read(4096)).has_elevation]
+
+
 def write_manifest(folder, region_id, pbf):
     import osmium
 
+    flat = without_heights(folder / "valhalla_tiles.tar")
+    if flat:
+        sys.exit(f"{len(flat)} road tiles have no heights, such as {flat[0]}")
     box = osmium.io.Reader(str(pbf)).header().box()
     if not box.valid():
         sys.exit("The map file does not say which area it covers")
@@ -34,6 +46,7 @@ def write_manifest(folder, region_id, pbf):
         "mapBytes": (folder / "map.pmtiles").stat().st_size,
         "placesBytes": (folder / "places.tsv").stat().st_size,
         "trailsBytes": (folder / "trails.tsv").stat().st_size,
+        "heights": True,
         "bounds": {
             "minLat": box.bottom_left.lat, "minLon": box.bottom_left.lon,
             "maxLat": box.top_right.lat, "maxLon": box.top_right.lon,
