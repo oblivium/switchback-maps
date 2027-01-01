@@ -1,6 +1,9 @@
 import datetime
 import importlib.util
+import io
 import pathlib
+import tarfile
+import tempfile
 import unittest
 
 spec = importlib.util.spec_from_file_location("check_region", pathlib.Path(__file__).parent / "check-region.py")
@@ -27,18 +30,29 @@ class EditionTests(unittest.TestCase):
 
 
 class HeightTests(unittest.TestCase):
-    def test_finds_road_tiles_without_heights(self):
-        import io, tarfile, tempfile
-        from valhalla.baldr import GraphTileHeader
+    """The header of a road tile, with the numbers that matter here."""
+
+    def missing(self, **tiles):
+        from types import SimpleNamespace
+        from unittest import mock
 
         with tempfile.TemporaryDirectory() as folder:
             tar = pathlib.Path(folder, "tiles.tar")
             with tarfile.open(tar, "w") as archive:
-                tile = tarfile.TarInfo("2/000/802/823.gph")
-                data = GraphTileHeader().to_bytes() if hasattr(GraphTileHeader, "to_bytes") else bytes(272)
-                tile.size = len(data)
-                archive.addfile(tile, io.BytesIO(data))
-            self.assertEqual(check_region.without_heights(tar), ["2/000/802/823.gph"])
+                for name in tiles:
+                    tile = tarfile.TarInfo(f"{name}.gph")
+                    tile.size = len(name)
+                    archive.addfile(tile, io.BytesIO(name.encode()))
+            headers = mock.Mock(from_bytes=lambda data: SimpleNamespace(**dict(zip(("has_elevation", "directededgecount"), tiles[data.decode()]))))
+            with mock.patch("valhalla.baldr.GraphTileHeader", headers):
+                return check_region.without_heights(tar)
+
+    def test_finds_road_tiles_without_heights(self):
+        self.assertEqual(self.missing(good=(True, 12), bad=(False, 1)), ["bad.gph"])
+
+    def test_tiles_without_roads_need_no_heights(self):
+        # The engine adds them where a road only passes by, such as on a lake.
+        self.assertEqual(self.missing(lake=(False, 0)), [])
 
 
 if __name__ == "__main__":

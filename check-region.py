@@ -20,12 +20,18 @@ def edition(now):
 
 
 def without_heights(tar):
-    """The road tiles that say they have no heights."""
+    """The tiles with roads that say they have no heights."""
     from valhalla.baldr import GraphTileHeader
 
+    missing = []
     with tarfile.open(tar) as archive:
-        tiles = (member for member in archive if member.name.endswith(".gph"))
-        return [tile.name for tile in tiles if not GraphTileHeader.from_bytes(archive.extractfile(tile).read(4096)).has_elevation]
+        for tile in archive:
+            if tile.name.endswith(".gph"):
+                header = GraphTileHeader.from_bytes(archive.extractfile(tile).read(4096))
+                # After the heights, the engine adds tiles without any road of their own, such as on a lake.
+                if header.directededgecount and not header.has_elevation:
+                    missing.append(tile.name)
+    return missing
 
 
 def write_manifest(folder, region_id, pbf):
